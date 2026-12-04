@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>会后有据 · 离线合成演示</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">会</span>
+      <div>
+        <h1>会后有据</h1>
+        <p class="subtitle">上传本地录音 · 查看转写与纪要 · 回到原音频核对</p>
+      </div>
+    </div>
+    <div class="badges">
+      <span class="badge badge-demo">离线合成样例</span>
+      <span class="badge">无公网分享</span>
+      <span class="badge">不承诺留存</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="card" id="upload-card">
+      <div class="card-head">
+        <div>
+          <h2>1. 上传本地录音</h2>
+          <p class="hint">只接受本地 WAV / MP3 / M4A。仅随仓双人中文合成样例会返回预期结果；其它文件一律拒绝，不生成假结果。</p>
+        </div>
+        <a class="link-button" href="/api/sample/wav">下载合成样例 WAV</a>
+      </div>
+
+      <div class="upload-row">
+        <label class="file-drop" for="file-input">
+          <input type="file" id="file-input" accept=".wav,.mp3,.m4a,audio/wav,audio/mpeg,audio/mp4">
+          <span class="drop-title">选择文件或拖到此处</span>
+          <span class="drop-sub" id="file-name">尚未选择文件</span>
+        </label>
+        <button class="primary" id="upload-button" type="button">上传并处理</button>
+      </div>
+
+      <div class="demo-tools">
+        <label><input type="checkbox" id="fail-upload"> 演示：上传阶段失败</label>
+        <label><input type="checkbox" id="fail-transcribe"> 演示：转写阶段失败</label>
+        <label><input type="checkbox" id="fail-organize"> 演示：整理阶段失败</label>
+        <span class="hint">勾选用于验证失败与重试；失败只注入一次，重试即可继续。</span>
+      </div>
+
+      <div id="upload-error" class="error-box hidden" role="alert"></div>
+    </section>
+
+    <section class="card hidden" id="pipeline-card">
+      <h2>2. 处理阶段</h2>
+      <div id="stages" class="stages"></div>
+    </section>
+
+    <section id="results" class="hidden">
+      <div class="audio-bar card">
+        <div>
+          <strong>来源回听</strong>
+          <span class="hint" id="audio-source-label">点击任一来源时间即可跳转播放</span>
+        </div>
+        <audio id="audio-player" controls preload="metadata"></audio>
+      </div>
+
+      <div id="result-error" class="error-box hidden" role="alert"></div>
+
+      <div class="grid">
+        <article class="card span-2">
+          <div class="card-head">
+            <h2>转写（说话人匿名编号）</h2>
+            <span class="tag">每条可核对</span>
+          </div>
+          <div id="transcript-list" class="list"></div>
+        </article>
+
+        <article class="card span-2">
+          <div class="card-head">
+            <h2>可编辑纪要</h2>
+            <span class="tag">人工校对会保留</span>
+          </div>
+          <label class="field-label">标题</label>
+          <input id="minutes-title" class="text-input" type="text" maxlength="200">
+          <label class="field-label">摘要</label>
+          <textarea id="minutes-summary" class="text-input" rows="3" maxlength="4000"></textarea>
+          <div id="minutes-items" class="list"></div>
+          <div class="button-row">
+            <button type="button" class="secondary" id="add-item">+ 增加条目</button>
+            <button type="button" class="primary" id="save-minutes">保存纪要</button>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <h2>思维导图</h2>
+            <span class="tag">SVG</span>
+          </div>
+          <img id="mindmap-image" class="mindmap" alt="思维导图（SVG 导出内容）">
+          <p class="hint">决定 / 议题 / 提议 / 待办之间的关系；提议不计入决定。</p>
+        </article>
+
+        <article class="card span-2">
+          <div class="card-head">
+            <h2>待办</h2>
+            <span class="tag">负责人或日期缺失标待确认</span>
+          </div>
+          <div id="todo-list" class="list"></div>
+          <div class="button-row">
+            <button type="button" class="secondary" id="add-todo">+ 增加待办</button>
+            <button type="button" class="primary" id="save-todos">保存待办</button>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <h2>导出</h2>
+            <span class="tag">反映当前编辑</span>
+          </div>
+          <div class="export-buttons">
+            <button type="button" class="secondary" data-export="markdown">Markdown</button>
+            <button type="button" class="secondary" data-export="svg">SVG</button>
+            <button type="button" class="secondary" data-export="csv">CSV</button>
+          </div>
+          <label class="checkbox-line"><input type="checkbox" id="fail-export"> 演示：导出失败一次</label>
+          <p class="hint" id="export-status">导出前会自动使用当前编辑内容。</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,482 @@
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+let session = null;
+let draftMinutes = null;
+let draftTodos = null;
+let uploadStatus = null;
+
+const STATE_LABEL = {
+  pending: '待处理',
+  running: '进行中',
+  succeeded: '已完成',
+  failed: '失败',
+};
+const STAGE_NAME = {
+  upload: '上传',
+  transcribe: '转写',
+  organize: '整理',
+  export: '导出',
+};
+
+function make(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  return node;
+}
+
+function formatTime(seconds) {
+  const value = Math.max(0, Math.floor(Number(seconds) || 0));
+  return `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
+}
+
+function setError(element, message) {
+  element.textContent = message || '';
+  element.classList.toggle('hidden', !message);
+}
+
+function setUploadStatus(message) {
+  if (!uploadStatus) {
+    uploadStatus = make('p', 'hint');
+    $('upload-card').appendChild(uploadStatus);
+  }
+  uploadStatus.textContent = message || '';
+}
+
+async function api(path, options = {}) {
+  const response = await fetch(path, options);
+  const text = await response.text();
+  let data;
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    data = { error: 'BAD_RESPONSE', message: '服务端返回了非 JSON 内容。' };
+  }
+  if (!response.ok) {
+    const error = new Error(data.message || `请求失败（${response.status}）`);
+    error.data = data;
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+function renderStages(activeSession) {
+  const container = $('stages');
+  container.replaceChildren();
+  for (const name of ['upload', 'transcribe', 'organize', 'export']) {
+    const stage = activeSession.stages[name];
+    const box = make('div', 'stage');
+    box.appendChild(make('div', 'stage-name', STAGE_NAME[name]));
+    box.appendChild(make('div', `stage-state state-${stage.state}`, STATE_LABEL[stage.state] || stage.state));
+    const bar = make('div', 'stage-progress');
+    const fill = make('i');
+    fill.style.width = `${Math.max(0, Math.min(100, stage.progress || 0))}%`;
+    bar.appendChild(fill);
+    box.appendChild(bar);
+    if (stage.error) box.appendChild(make('div', 'hint', stage.error));
+    if (stage.state === 'failed') {
+      const retry = make('button', 'secondary', `重试${STAGE_NAME[name]}`);
+      retry.type = 'button';
+      retry.addEventListener('click', () => retryStage(name));
+      box.appendChild(retry);
+    }
+    container.appendChild(box);
+  }
+}
+
+function sourceButton(refs, label, onclick) {
+  if (!refs || !refs.length) {
+    const span = make('span', 'tag', '来源待核对');
+    return span;
+  }
+  const times = refs
+    .map((ref) => session.transcript.find((item) => item.id === ref))
+    .filter(Boolean)
+    .map((item) => `${item.speaker} ${formatTime(item.startSec)}-${formatTime(item.endSec)}`)
+    .join('、');
+  const button = make('button', 'source-button', times || '来源待核对');
+  button.type = 'button';
+  button.title = '点击回听来源片段';
+  button.addEventListener('click', () => {
+    const first = refs.map((ref) => session.transcript.find((item) => item.id === ref)).find(Boolean);
+    if (first) {
+      $('audio-source-label').textContent = `${label} · 来源 ${formatTime(first.startSec)}`;
+      playSource(first.startSec);
+    }
+    if (onclick) onclick();
+  });
+  return button;
+}
+
+function playSource(seconds) {
+  const player = $('audio-player');
+  player.currentTime = Number(seconds) || 0;
+  const playPromise = player.play();
+  if (playPromise && typeof playPromise.catch === 'function') {
+    playPromise.catch(() => {
+      $('audio-source-label').textContent = '浏览器阻止自动播放，请点击播放按钮。';
+    });
+  }
+}
+
+function sourceVerified(refs) {
+  const items = (refs || [])
+    .map((ref) => session.transcript.find((item) => item.id === ref))
+    .filter(Boolean);
+  return items.length > 0 && items.every((item) => item.sourceStatus === 'verified');
+}
+
+function verifyButton(target, id, verified) {
+  const button = make('button', `verify-button${verified ? ' verify-on' : ''}`, verified ? '已核对' : '待核对');
+  button.type = 'button';
+  button.addEventListener('click', () => setSourceStatus(target, id, !verified));
+  return button;
+}
+
+function renderTranscript() {
+  const list = $('transcript-list');
+  list.replaceChildren();
+  for (const item of session.transcript) {
+    const row = make('div', 'item');
+    const head = make('div', 'item-head');
+    head.appendChild(make('span', 'tag', item.speaker));
+    head.appendChild(sourceButton([item.id], '转写条目', null));
+    head.appendChild(verifyButton('transcript', item.id, item.sourceStatus === 'verified'));
+    row.appendChild(head);
+    row.appendChild(make('div', 'item-text', item.text));
+    list.appendChild(row);
+  }
+}
+
+function renderMinutes() {
+  $('minutes-title').value = draftMinutes.title || '';
+  $('minutes-summary').value = draftMinutes.summary || '';
+  const list = $('minutes-items');
+  list.replaceChildren();
+
+  draftMinutes.items.forEach((item, index) => {
+    const row = make('div', 'item');
+    const head = make('div', 'item-head');
+    const select = make('select', 'text-input small');
+    for (const [value, label] of [['topic', '议题'], ['decision', '决定'], ['proposal', '提议（未决定）']]) {
+      const option = make('option', null, label);
+      option.value = value;
+      select.appendChild(option);
+    }
+    select.value = item.kind;
+    select.addEventListener('change', () => {
+      item.kind = select.value;
+      item.decided = item.kind === 'decision' && item.decided;
+      tag.textContent = labelKind(item.kind);
+      tag.className = `tag tag-${item.kind}`;
+    });
+    head.appendChild(select);
+    const tag = make('span', `tag tag-${item.kind}`, labelKind(item.kind));
+    head.appendChild(tag);
+    head.appendChild(sourceButton(item.sourceRefs || [], '纪要条目', null));
+    head.appendChild(verifyButton('minutes', item.id, sourceVerified(item.sourceRefs)));
+    const remove = make('button', 'verify-button', '删除');
+    remove.type = 'button';
+    remove.addEventListener('click', () => {
+      draftMinutes.items.splice(index, 1);
+      renderMinutes();
+    });
+    head.appendChild(remove);
+    row.appendChild(head);
+
+    const input = make('input', 'text-input');
+    input.type = 'text';
+    input.maxLength = 500;
+    input.value = item.text || '';
+    input.addEventListener('input', () => { item.text = input.value; });
+    row.appendChild(input);
+    list.appendChild(row);
+  });
+}
+
+function labelKind(kind) {
+  return { decision: '决定', proposal: '提议（未决定）', topic: '议题' }[kind] || '议题';
+}
+
+function renderMindMap() {
+  $('mindmap-image').src = `/api/export/${session.sessionId}/svg`;
+}
+
+function renderTodos() {
+  const list = $('todo-list');
+  list.replaceChildren();
+  draftTodos.forEach((todo, index) => {
+    const row = make('div', 'item');
+    const head = make('div', 'item-head');
+    head.appendChild(make('span', 'tag tag-todo', `待办 ${index + 1}`));
+    head.appendChild(sourceButton(todo.sourceRefs || [], '待办来源', null));
+    head.appendChild(verifyButton('todo', todo.id, todo.sourceStatus === 'verified'));
+    const remove = make('button', 'verify-button', '删除');
+    remove.type = 'button';
+    remove.addEventListener('click', () => {
+      draftTodos.splice(index, 1);
+      renderTodos();
+    });
+    head.appendChild(remove);
+    row.appendChild(head);
+
+    const grid = make('div', 'todo-grid');
+    const fields = [
+      ['事项', todo.text, 500, (v) => { todo.text = v; }],
+      ['负责人', todo.owner, 100, (v) => { todo.owner = v; }],
+      ['日期', todo.due, 100, (v) => { todo.due = v; }],
+    ];
+    for (const [placeholder, value, max, onChange] of fields) {
+      const input = make('input', 'text-input');
+      input.type = 'text';
+      input.placeholder = placeholder;
+      input.maxLength = max;
+      input.value = value || '';
+      input.addEventListener('input', () => onChange(input.value));
+      grid.appendChild(input);
+    }
+    const doneLabel = make('label', 'checkbox-line');
+    doneLabel.style.marginTop = '0';
+    const done = make('input');
+    done.type = 'checkbox';
+    done.checked = Boolean(todo.done);
+    done.addEventListener('change', () => { todo.done = done.checked; });
+    doneLabel.appendChild(done);
+    doneLabel.appendChild(document.createTextNode(' 完成'));
+    grid.appendChild(doneLabel);
+    row.appendChild(grid);
+    list.appendChild(row);
+  });
+}
+
+function renderAll() {
+  if (!session) return;
+  $('results').classList.remove('hidden');
+  $('pipeline-card').classList.remove('hidden');
+  $('audio-player').src = `/api/audio/${session.sessionId}`;
+  renderStages(session);
+  renderTranscript();
+  renderMinutes();
+  renderMindMap();
+  renderTodos();
+  $('mindmap-image').onerror = () => setError($('result-error'), '思维导图加载失败，可尝试重新导出。');
+}
+
+function collectFailStages() {
+  return ['upload', 'transcribe', 'organize']
+    .filter((name) => $(`fail-${name}`).checked)
+    .join(',');
+}
+
+async function uploadFile(file) {
+  setError($('upload-error'), '');
+  setUploadStatus('准备上传…');
+  const format = file.name.toLowerCase().split('.').pop();
+  const query = new URLSearchParams({
+    filename: file.name,
+    format,
+    failStage: collectFailStages(),
+  });
+
+  await new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/api/upload?${query.toString()}`);
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) {
+        setUploadStatus(`上传中 ${Math.floor((event.loaded / event.total) * 100)}%`);
+      }
+    };
+    xhr.onload = () => {
+      let data;
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {
+        data = {};
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(data);
+      } else {
+        const error = new Error(data.message || '上传失败。');
+        error.data = data;
+        reject(error);
+      }
+    };
+    xhr.onerror = () => reject(new Error('网络或连接中断，上传失败。'));
+    xhr.send(file);
+  });
+}
+
+function applySession(next) {
+  session = next;
+  draftMinutes = JSON.parse(JSON.stringify(session.minutes));
+  draftTodos = JSON.parse(JSON.stringify(session.todos));
+  renderAll();
+}
+
+async function handleUploadClick() {
+  const file = $('file-input').files[0];
+  if (!file) {
+    setError($('upload-error'), '请先选择一个 WAV / MP3 / M4A 文件。');
+    return;
+  }
+  $('upload-button').disabled = true;
+  try {
+    const data = await uploadFile(file);
+    setUploadStatus('上传完成，已进入结果页。');
+    applySession(data);
+    if (data.stages.upload.state !== 'succeeded') {
+      setError($('upload-error'), data.stages.upload.error || '上传未成功。');
+    }
+  } catch (error) {
+    const failedSession = error.data && error.data.session;
+    if (failedSession) applySession(failedSession);
+    setError($('upload-error'), error.message);
+    setUploadStatus('上传未完成，请修正后重试。');
+  } finally {
+    $('upload-button').disabled = false;
+  }
+}
+
+async function retryStage(stage) {
+  if (!session) return;
+  setError($('result-error'), '');
+  try {
+    const data = await api(`/api/session/${session.sessionId}/retry`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ stage }),
+    });
+    applySession(data);
+  } catch (error) {
+    if (error.data && error.data.session) applySession(error.data.session);
+    setError($('result-error'), error.message);
+  }
+}
+
+async function saveMinutes() {
+  if (!session) return;
+  try {
+    const data = await api(`/api/session/${session.sessionId}/minutes`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(draftMinutes),
+    });
+    applySession(data);
+    setError($('result-error'), '');
+  } catch (error) {
+    setError($('result-error'), error.message);
+  }
+}
+
+async function saveTodos() {
+  if (!session) return;
+  try {
+    const data = await api(`/api/session/${session.sessionId}/todos`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(draftTodos),
+    });
+    applySession(data);
+    setError($('result-error'), '');
+  } catch (error) {
+    setError($('result-error'), error.message);
+  }
+}
+
+async function persistDrafts() {
+  if (!session) return;
+  await api(`/api/session/${session.sessionId}/minutes`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(draftMinutes),
+  });
+  await api(`/api/session/${session.sessionId}/todos`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(draftTodos),
+  });
+}
+
+async function setSourceStatus(target, id, verified) {
+  if (!session) return;
+  try {
+    await persistDrafts();
+    const data = await api(`/api/session/${session.sessionId}/source-status`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target, id, status: verified ? 'verified' : 'pending' }),
+    });
+    applySession(data);
+    setError($('result-error'), '');
+  } catch (error) {
+    setError($('result-error'), error.message);
+  }
+}
+
+async function doExport(format) {
+  if (!session) return;
+  const params = $('fail-export').checked ? '?demoFail=1' : '';
+  const url = `/api/export/${session.sessionId}/${format}${params}`;
+  try {
+    const response = await fetch(url);
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      if (data.session) applySession(data.session);
+      setError($('result-error'), data.message || '导出失败，已编辑内容已保留。');
+      $('export-status').textContent = '导出失败，可重试；当前编辑内容已保留。';
+      return;
+    }
+    const blob = await response.blob();
+    const link = document.createElement('a');
+    const objectUrl = URL.createObjectURL(blob);
+    link.href = objectUrl;
+    link.download = `houhui-youju-${session.sessionId.slice(0, 8)}.${format === 'markdown' ? 'md' : format}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(objectUrl);
+    setError($('result-error'), '');
+    $('export-status').textContent = `${format.toUpperCase()} 已导出，内容与当前编辑一致。`;
+  } catch (error) {
+    setError($('result-error'), error.message);
+  }
+}
+
+function bindEvents() {
+  $('file-input').addEventListener('change', () => {
+    $('file-name').textContent = $('file-input').files[0]?.name || '尚未选择文件';
+  });
+  $('upload-button').addEventListener('click', handleUploadClick);
+  $('save-minutes').addEventListener('click', saveMinutes);
+  $('save-todos').addEventListener('click', saveTodos);
+  $('add-item').addEventListener('click', () => {
+    draftMinutes.items.push({
+      id: `m-${Date.now().toString(16)}`,
+      kind: 'proposal',
+      text: '',
+      decided: false,
+      status: 'pending',
+      sourceRefs: [],
+    });
+    renderMinutes();
+  });
+  $('add-todo').addEventListener('click', () => {
+    draftTodos.push({
+      id: `d-${Date.now().toString(16)}`,
+      text: '',
+      owner: '待确认',
+      due: '待确认',
+      sourceRefs: [],
+      sourceStatus: 'pending',
+      done: false,
+    });
+    renderTodos();
+  });
+  for (const button of document.querySelectorAll('[data-export]')) {
+    button.addEventListener('click', () => doExport(button.dataset.export));
+  }
+}
+
+bindEvents();
