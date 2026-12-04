@@ -280,7 +280,7 @@ async function uploadFile(file) {
     failStage: collectFailStages(),
   });
 
-  await new Promise((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `/api/upload?${query.toString()}`);
     xhr.upload.onprogress = (event) => {
