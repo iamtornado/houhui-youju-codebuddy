@@ -308,10 +308,10 @@ async function uploadFile(file) {
   });
 }
 
-function applySession(next) {
+function applySession(next, { keepMinutes = false, keepTodos = false } = {}) {
   session = next;
-  draftMinutes = JSON.parse(JSON.stringify(session.minutes));
-  draftTodos = JSON.parse(JSON.stringify(session.todos));
+  if (!keepMinutes) draftMinutes = JSON.parse(JSON.stringify(session.minutes));
+  if (!keepTodos) draftTodos = JSON.parse(JSON.stringify(session.todos));
   renderAll();
 }
 
@@ -355,34 +355,40 @@ async function retryStage(stage) {
   }
 }
 
-async function saveMinutes() {
+function panelBody(panel) {
+  return JSON.stringify(panel === 'minutes' ? draftMinutes : { todos: draftTodos });
+}
+
+async function savePanel(panel) {
   if (!session) return;
+  const id = session.sessionId;
+  const body = panelBody(panel);
   try {
-    const data = await api(`/api/session/${session.sessionId}/minutes`, {
+    const data = await api(`/api/session/${id}/${panel}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(draftMinutes),
+      body,
     });
-    applySession(data);
+    if (session?.sessionId !== id) return;
+    // The response refreshes the saved panel only, and must not erase edits
+    // made while saving or the unsaved draft in the other panel.
+    const changedWhileSaving = panelBody(panel) !== body;
+    applySession(data, {
+      keepMinutes: panel !== 'minutes' || changedWhileSaving,
+      keepTodos: panel !== 'todos' || changedWhileSaving,
+    });
     setError($('result-error'), '');
   } catch (error) {
-    setError($('result-error'), error.message);
+    if (session?.sessionId === id) setError($('result-error'), error.message);
   }
 }
 
+async function saveMinutes() {
+  await savePanel('minutes');
+}
+
 async function saveTodos() {
-  if (!session) return;
-  try {
-    const data = await api(`/api/session/${session.sessionId}/todos`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(draftTodos),
-    });
-    applySession(data);
-    setError($('result-error'), '');
-  } catch (error) {
-    setError($('result-error'), error.message);
-  }
+  await savePanel('todos');
 }
 
 async function persistDrafts() {
@@ -390,12 +396,12 @@ async function persistDrafts() {
   await api(`/api/session/${session.sessionId}/minutes`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(draftMinutes),
+    body: panelBody('minutes'),
   });
   await api(`/api/session/${session.sessionId}/todos`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(draftTodos),
+    body: panelBody('todos'),
   });
 }
 
