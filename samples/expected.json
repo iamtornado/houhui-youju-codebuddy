@@ -1,0 +1,158 @@
+{
+  "schemaVersion": 1,
+  "sampleId": "demo-meeting-v1",
+  "label": "双人中文合成样例：发布安排讨论",
+  "note": "本结果是为该合成样例预先定义的离线预期结果，不是机器实时转写；所有来源默认待人工核对。仅供公开仓库/CI 演示，真实录音不得使用本结果。",
+  "durationSec": 27.5,
+  "pinnedWavSha256": "b405467174c3e0404b98d9cfbc555c6b8fe4a5d9f4d4cfd1a67eb72b7467d951",
+  "pinnedWavBytes": 880044,
+  "transcript": [
+    {
+      "id": "t1",
+      "speaker": "S1",
+      "startSec": 0.0,
+      "endSec": 4.0,
+      "text": "我们开始吧，今天只讨论下周的发布安排。",
+      "sourceStatus": "pending"
+    },
+    {
+      "id": "t2",
+      "speaker": "S2",
+      "startSec": 4.0,
+      "endSec": 8.5,
+      "text": "我建议把灰度发布推迟到周五，这样能修完登录问题。",
+      "sourceStatus": "pending"
+    },
+    {
+      "id": "t3",
+      "speaker": "S1",
+      "startSec": 8.5,
+      "endSec": 12.0,
+      "text": "可以，那就定周五灰度。这一条记为决定。",
+      "sourceStatus": "pending"
+    },
+    {
+      "id": "t4",
+      "speaker": "S2",
+      "startSec": 12.0,
+      "endSec": 17.0,
+      "text": "那我周四前修好登录问题，并给出测试报告。",
+      "sourceStatus": "pending"
+    },
+    {
+      "id": "t5",
+      "speaker": "S1",
+      "startSec": 17.0,
+      "endSec": 21.0,
+      "text": "我来整理发布清单，下周一前完成。",
+      "sourceStatus": "pending"
+    },
+    {
+      "id": "t6",
+      "speaker": "S2",
+      "startSec": 21.0,
+      "endSec": 24.5,
+      "text": "客户还提了个新需求，要不要这次加进去？",
+      "sourceStatus": "pending"
+    },
+    {
+      "id": "t7",
+      "speaker": "S1",
+      "startSec": 24.5,
+      "endSec": 27.5,
+      "text": "先不决定，下次会再议。",
+      "sourceStatus": "pending"
+    }
+  ],
+  "minutes": {
+    "title": "发布安排讨论（合成样例）",
+    "summary": "本合成样例围绕下周发布安排：确认灰度发布推迟到周五；客户新需求仅被提出，未形成决定；登录问题修复与发布清单整理形成待办。",
+    "items": [
+      {
+        "id": "m1",
+        "kind": "topic",
+        "text": "下周发布安排",
+        "decided": false,
+        "status": "pending",
+        "sourceRefs": ["t1"]
+      },
+      {
+        "id": "m2",
+        "kind": "decision",
+        "text": "灰度发布推迟到周五",
+        "decided": true,
+        "status": "confirmed",
+        "sourceRefs": ["t2", "t3"]
+      },
+      {
+        "id": "m3",
+        "kind": "proposal",
+        "text": "把客户新需求加入本次发布（提议，未决定）",
+        "decided": false,
+        "status": "pending",
+        "sourceRefs": ["t6", "t7"]
+      },
+      {
+        "id": "m4",
+        "kind": "topic",
+        "text": "登录问题与发布清单",
+        "decided": false,
+        "status": "pending",
+        "sourceRefs": ["t2", "t4", "t5"]
+      }
+    ]
+  },
+  "mindMap": {
+    "root": { "id": "root", "label": "发布安排讨论（合成样例）" },
+    "nodes": [
+      { "id": "n1", "parentId": "root", "kind": "topic", "label": "下周发布安排", "sourceRefs": ["t1"] },
+      { "id": "n2", "parentId": "n1", "kind": "decision", "label": "灰度发布推迟到周五", "sourceRefs": ["t2", "t3"] },
+      { "id": "n3", "parentId": "n1", "kind": "proposal", "label": "客户新需求（提议，未决定）", "sourceRefs": ["t6", "t7"] },
+      { "id": "n4", "parentId": "root", "kind": "topic", "label": "登录问题与发布清单", "sourceRefs": ["t2"] },
+      { "id": "n5", "parentId": "n4", "kind": "todo", "label": "修复登录问题", "todoRef": "d1", "sourceRefs": ["t4"] },
+      { "id": "n6", "parentId": "n4", "kind": "todo", "label": "给出测试报告", "todoRef": "d2", "sourceRefs": ["t4"] },
+      { "id": "n7", "parentId": "n4", "kind": "todo", "label": "整理发布清单", "todoRef": "d3", "sourceRefs": ["t5"] }
+    ]
+  },
+  "todos": [
+    {
+      "id": "d1",
+      "text": "修复登录问题",
+      "owner": "待确认",
+      "ownerStatus": "pending",
+      "ownerHint": "原文为“我”，对应匿名说话人 S2；未给出姓名",
+      "due": "待确认",
+      "dueStatus": "pending",
+      "dueHint": "周四前",
+      "sourceRefs": ["t4"],
+      "sourceStatus": "pending",
+      "done": false
+    },
+    {
+      "id": "d2",
+      "text": "给出测试报告",
+      "owner": "待确认",
+      "ownerStatus": "pending",
+      "ownerHint": "原文为“我”，对应匿名说话人 S2；未给出姓名",
+      "due": "待确认",
+      "dueStatus": "pending",
+      "dueHint": "无明确日期",
+      "sourceRefs": ["t4"],
+      "sourceStatus": "pending",
+      "done": false
+    },
+    {
+      "id": "d3",
+      "text": "整理发布清单",
+      "owner": "待确认",
+      "ownerStatus": "pending",
+      "ownerHint": "原文为“我”，对应匿名说话人 S1；未给出姓名",
+      "due": "待确认",
+      "dueStatus": "pending",
+      "dueHint": "下周一前",
+      "sourceRefs": ["t5"],
+      "sourceStatus": "pending",
+      "done": false
+    }
+  ]
+}

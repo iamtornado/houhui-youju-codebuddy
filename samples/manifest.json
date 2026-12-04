@@ -1,0 +1,15 @@
+{
+  "generatedAt": "2026-12-03T06:45:06.884Z",
+  "sampleId": "demo-meeting-v1",
+  "entries": [
+    {
+      "sha256": "b405467174c3e0404b98d9cfbc555c6b8fe4a5d9f4d4cfd1a67eb72b7467d951",
+      "format": "wav",
+      "filename": "demo-meeting.wav",
+      "sampleId": "demo-meeting-v1",
+      "durationSec": 27.5,
+      "bytes": 880044,
+      "source": "pinned"
+    }
+  ]
+}

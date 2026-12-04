@@ -1,71 +1,18 @@
-# 录音上传与运行数据
+# 环境变量与本地凭据：绝不进入 Git
+.env
+.env.*
 
+# 运行时上传与会话数据绝不进入 Git
+uploads/
+runtime/
+
+# 本地音频不得进入仓库；仅保留随仓固定合成样例
 *.wav
 *.mp3
 *.m4a
-*.ogg
-*.flac
-*.webm
+!samples/demo-meeting.wav
 
-
-uploads/
-upload/
-recordings/
-runtime/
-logs/
-*.log
-tmp/
-temp/
-*.tmp
-*.part
-storage/
-*.sqlite3
-*.db
-
-# 环境文件（允许 .env.example 作为示例）
-.env
-.env.*
-!.env.example
-
-# 密钥与凭据
-*.pem
-*.key
-*.p12
-*.pfx
-*.crt
-*.cer
-*.der
-*.secret
-credentials*.json
-secrets*.json
-
-# 依赖、构建与缓存
+# 依赖与日志
 node_modules/
-.venv/
-venv/
-__pycache__/
-*.py[cod]
-*.egg-info/
-dist/
-build/
-out/
-.next/
-.nuxt/
-.vite/
-.svelte-kit/
-coverage/
-.cache/
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-*.tsbuildinfo
-
-# IDE 内部状态
-.idea/
-.vscode/
-*.swp
-*.swo
-*~
-.history/
+*.log
 .DS_Store
-.codebuddy/

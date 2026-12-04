@@ -1,0 +1,59 @@
+name: CI
+
+on: [push, pull_request]
+
+jobs:
+  unit-tests:
+    name: node --test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: 生成并校验本地合成样例
+        run: node scripts/prepare-samples.js
+      - name: 运行自动测试
+        run: node --test test/*.test.js
+        env:
+          ENABLE_REAL_MODE: 'false'
+
+  docker-health:
+    name: Docker 构建与本地样例健康检查
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 构建镜像
+        run: docker build -t houhui-youju:ci .
+      - name: 仅映射到本机回环地址启动
+        run: docker run -d --name houhui-youju-ci -p 127.0.0.1:3188:3000 houhui-youju:ci
+      - name: 健康检查与样例身份校验
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3188/api/health; then break; fi
+            if [ "$i" -eq 30 ]; then echo "健康检查失败"; exit 1; fi
+            sleep 2
+          done
+          echo
+          curl -fsS http://127.0.0.1:3188/api/mode
+          echo
+          curl -fsS http://127.0.0.1:3188/api/sample/wav -o /tmp/demo-meeting.wav
+          EXPECTED=$(node -p "require('./samples/expected.json').pinnedWavSha256")
+          ACTUAL=$(sha256sum /tmp/demo-meeting.wav | cut -d' ' -f1)
+          if ! test "$EXPECTED" = "$ACTUAL"; then
+            echo "合成样例哈希不匹配：期望 $EXPECTED，实际 $ACTUAL"
+            exit 1
+          fi
+          echo "本地合成样例哈希校验通过"
+          cp /tmp/demo-meeting.wav /tmp/tampered.wav
+          printf 'X' | dd of=/tmp/tampered.wav bs=1 seek=0 conv=notrunc status=none
+          BAD=$(sha256sum /tmp/tampered.wav | cut -d' ' -f1)
+          if test "$BAD" = "$EXPECTED"; then
+            echo "哈希失败退出自检失效"
+            exit 1
+          fi
+          echo "哈希失败退出自检通过"
+      - name: 清理容器
+        if: always()
+        run: docker rm -f houhui-youju-ci || true

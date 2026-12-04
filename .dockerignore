@@ -1,0 +1,15 @@
+.git
+.github
+node_modules
+runtime
+uploads
+.env
+.env.*
+*.log
+.DS_Store
+
+# 本地音频不进入构建上下文；仅保留随仓固定合成样例
+*.wav
+*.mp3
+*.m4a
+!samples/demo-meeting.wav
