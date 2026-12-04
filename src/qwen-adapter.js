@@ -19,6 +19,7 @@ const SYSTEM_PROMPT = [
   '- sourceRefs 只能填用户给出的转写片段 ID（例如 t1），禁止编造。',
   '- 每条待办必须至少给出一个来源片段 ID；没有来源就不要输出该待办。',
   '- 负责人或日期缺失写「待确认」。日期更正请写成「截止日期更正为X」。',
+  '- 若更正了截止时间，sourceRefs 首位必须填支持最终日期的转写片段 ID，原提议 ID 放在其后作补充。',
   '- 明确搁置、暂缓、下次再议的事项设 deferred:true，且不得生成待办。',
   '- 讨论中的提议 kind 用 proposal，不得写成 decision。',
   '- mindMap 的 parent 为 null 或本数组中某个节点自己的 id。',
@@ -27,6 +28,9 @@ const SYSTEM_PROMPT = [
 
 const DUE_CORRECTION_RE =
   /^(?:截止日期|截止时间|日期|deadline)?\s*(?:更正为|更正到|改为|改到|调整为|调整到|修改为|修改到|更新为)\s*(.+)$/i;
+
+const REASONING_EFFORT = 'none';
+const MAX_TOKENS = 1400;
 
 function clamp(value, max) {
   return String(value === undefined || value === null ? '' : value)
@@ -58,7 +62,25 @@ function normalizeDue(due, dueHint) {
     due: normalized,
     dueStatus: normalized === '待确认' ? 'pending' : 'confirmed',
     dueHint: clamp(dueHint, 200),
+    corrected: Boolean(match),
   };
+}
+
+function supportsDue(text, due) {
+  const value = String(due || '').trim();
+  const segment = String(text || '');
+  if (!value || value === '待确认') return false;
+  if (segment.includes(value)) return true;
+  const core = value.replace(/(?:之前|前|截止)$/u, '').trim();
+  return core.length >= 2 && segment.includes(core);
+}
+
+function orderTodoSources(refs, transcript, dueInfo) {
+  if (!dueInfo.corrected || refs.length < 2) return refs;
+  const byId = new Map((transcript || []).map((item) => [item.id, item]));
+  const supporting = refs.filter((ref) => supportsDue(byId.get(ref) && byId.get(ref).text, dueInfo.due));
+  if (supporting.length === 0) return refs;
+  return [...supporting, ...refs.filter((ref) => !supporting.includes(ref))];
 }
 
 function normalizeOrganized(raw, transcript) {
@@ -134,6 +156,7 @@ function normalizeOrganized(raw, transcript) {
     .map((todo, index) => {
       const owner = clamp(todo && todo.owner, 100) || '待确认';
       const dueInfo = normalizeDue(todo && todo.due, todo && todo.dueHint);
+      const refs = checkRefs(todo && todo.sourceRefs, `待办第 ${index + 1} 条`, true);
       return {
         id: `d${index + 1}`,
         text: clamp(todo && todo.text, 500),
@@ -143,7 +166,7 @@ function normalizeOrganized(raw, transcript) {
         due: dueInfo.due,
         dueStatus: dueInfo.dueStatus,
         dueHint: dueInfo.dueHint,
-        sourceRefs: checkRefs(todo && todo.sourceRefs, `待办第 ${index + 1} 条`, true),
+        sourceRefs: orderTodoSources(refs, transcript, dueInfo),
         sourceStatus: 'pending',
         done: false,
       };
@@ -187,6 +210,8 @@ function createQwenOrganizer({ config, http }) {
         body: JSON.stringify({
           model: config.model,
           temperature: 0,
+          reasoning_effort: REASONING_EFFORT,
+          max_tokens: MAX_TOKENS,
           response_format: { type: 'json_object' },
           messages: [
             { role: 'system', content: SYSTEM_PROMPT },
@@ -201,7 +226,10 @@ function createQwenOrganizer({ config, http }) {
 
 module.exports = {
   SYSTEM_PROMPT,
+  REASONING_EFFORT,
+  MAX_TOKENS,
   normalizeOrganized,
   normalizeDue,
+  orderTodoSources,
   createQwenOrganizer,
 };

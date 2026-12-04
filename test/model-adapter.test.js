@@ -14,7 +14,13 @@ const {
 } = require('../src/model-config');
 const { createModelHttpClient, DEFAULT_TIMEOUT_MS } = require('../src/model-http');
 const { createAdapter } = require('../src/model-adapter');
-const { normalizeDue } = require('../src/qwen-adapter');
+const {
+  normalizeDue,
+  normalizeOrganized,
+  orderTodoSources,
+  REASONING_EFFORT,
+  MAX_TOKENS,
+} = require('../src/qwen-adapter');
 const { SampleRegistry } = require('../src/registry');
 const { validateUpload } = require('../src/security');
 const { createStages, runFrom } = require('../src/pipeline');
@@ -329,6 +335,10 @@ test('Qwen 生成结构化结果：中文截止日期更正生效，明确搁置
   const body = JSON.parse(fetchImpl.calls[0].init.body);
   assert.equal(body.model, 'qwen-test');
   assert.equal(body.temperature, 0);
+  assert.equal(body.reasoning_effort, REASONING_EFFORT);
+  assert.equal(body.reasoning_effort, 'none');
+  assert.equal(body.max_tokens, MAX_TOKENS);
+  assert.equal(body.max_tokens, 1400);
   assert.deepEqual(body.response_format, { type: 'json_object' });
   assert.equal(fetchImpl.calls[0].init.headers.Authorization, 'Bearer UNIT_QWEN_KEY');
 });
@@ -397,6 +407,36 @@ test('中文截止日期更正归一化只剥离明确的更正前缀', () => {
   assert.equal(normalizeDue('改为下周一', '').due, '下周一');
   assert.equal(normalizeDue('周五', '').dueStatus, 'confirmed');
   assert.equal(normalizeDue('待确认', '').dueStatus, 'pending');
+});
+
+test('截止日期更正时优先回听支持最终日期的片段，且不硬编码样例', async () => {
+  const transcript = [
+    { id: 'a1', speaker: 'S1', startSec: 0, endSec: 2, text: '先按周三准备吧', sourceStatus: 'pending' },
+    { id: 'a2', speaker: 'S2', startSec: 2, endSec: 4, text: '最终定在下周二', sourceStatus: 'pending' },
+    { id: 'a3', speaker: 'S1', startSec: 4, endSec: 6, text: '短信提醒先搁置', sourceStatus: 'pending' },
+  ];
+  const content = {
+    title: '排期',
+    todos: [
+      { text: '准备材料', owner: '待确认', due: '截止日期更正为下周二', sourceRefs: ['a1', 'a2'] },
+      { text: '短信提醒', owner: '待确认', due: '待确认', sourceRefs: ['a3'], deferred: true },
+    ],
+  };
+  const organized = await makeAdapter(mockFetch(() => jsonResponse(completion(content)))).organize(transcript);
+
+  assert.equal(organized.todos.length, 1);
+  assert.equal(organized.todos[0].due, '下周二');
+  assert.deepEqual(organized.todos[0].sourceRefs, ['a2', 'a1']);
+  assert.equal(organized.todos[0].sourceStatus, 'pending');
+  const first = transcript.find((item) => item.id === organized.todos[0].sourceRefs[0]);
+  assert.ok(first.text.includes('下周二'));
+
+  const plain = normalizeOrganized(
+    { todos: [{ text: '照原计划', due: '周三', sourceRefs: ['a1', 'a2'] }] },
+    transcript
+  );
+  assert.deepEqual(plain.todos[0].sourceRefs, ['a1', 'a2']);
+  assert.equal(orderTodoSources(['a1', 'a2'], transcript, { corrected: false, due: '下周二' }).join(','), 'a1,a2');
 });
 
 test('双模型流水线保持现有客户端响应结构且待办来源可回听', async () => {
