@@ -420,6 +420,7 @@ async function doExport(format) {
   const params = $('fail-export').checked ? '?demoFail=1' : '';
   const url = `/api/export/${session.sessionId}/${format}${params}`;
   try {
+    await persistDrafts();
     const response = await fetch(url);
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
@@ -449,6 +450,12 @@ function bindEvents() {
     $('file-name').textContent = $('file-input').files[0]?.name || '尚未选择文件';
   });
   $('upload-button').addEventListener('click', handleUploadClick);
+  $('minutes-title').addEventListener('input', (event) => {
+    if (draftMinutes) draftMinutes.title = event.target.value;
+  });
+  $('minutes-summary').addEventListener('input', (event) => {
+    if (draftMinutes) draftMinutes.summary = event.target.value;
+  });
   $('save-minutes').addEventListener('click', saveMinutes);
   $('save-todos').addEventListener('click', saveTodos);
   $('add-item').addEventListener('click', () => {
