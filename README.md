@@ -1,6 +1,6 @@
 # 会后有据
 
-> 当前状态：演示首版已实现（离线合成样例路径）。本工作区只包含本功能代码，未改动主分支或旧工程，未提交、未推送、未建远程仓库、未配置账号、未部署。
+> 首版已合并到主分支。[GitHub Actions](https://github.com/iamtornado/houhui-youju-codebuddy/actions/runs/47250203704) 已通过 Node 测试、Docker 构建和容器健康检查。默认是离线演示，不需要模型账号。
 
 「会后有据」面向会议结束后的查看与核对场景：上传本地中文录音后，查看转写、可编辑纪要、思维导图和待办，通过来源时间回到原音频核对，并导出 Markdown / SVG / CSV。
 
@@ -16,7 +16,7 @@ npm start                 # 默认 http://127.0.0.1:3000/
 
 也可以用完整路径运行，例如 `node scripts/prepare-samples.js`、`node --test test/*.test.js`、`node src/server.js`。
 
-页面打开后，点击「下载合成样例 WAV」，把该文件上传即可得到离线预期结果。其它任何文件（包括被改动的同名文件）都会被拒绝，不会返回假结果。
+页面打开后，点击「下载合成样例 WAV」，再上传该文件。音频是用来区分两个说话人的**测试音，不含真实对话**；页面显示按文件哈希匹配的**预置结果**，用于练习回听定位、编辑和导出，不是实时语音识别。默认模式会拒绝其他文件，包括被改动的同名文件。
 
 ## 2. Docker 运行
 
@@ -36,7 +36,7 @@ docker run --rm -p 127.0.0.1:3000:3000 houhui-youju:local
 | --- | --- |
 | `docs/requirements.zh-CN.md` | 需求说明（只读输入） |
 | `docs/sample-generation.md` | 合成样例生成方法与身份校验说明 |
-| `samples/demo-meeting.wav` | 随仓双人中文合成样例（确定性生成） |
+| `samples/demo-meeting.wav` | 随仓双说话人测试音（确定性生成，不含语音） |
 | `samples/expected.json` | 该样例的预期转写/纪要/思维导图/待办与来源时间 |
 | `samples/manifest.json` | 样例哈希清单；上传文件必须命中才能出结果 |
 | `src/security.js` | 上传格式/文件头校验、路径防护、导出注入转义 |
@@ -99,6 +99,7 @@ docker run --rm -p 127.0.0.1:3000:3000 houhui-youju:local
 - 已实测：`HOST=0.0.0.0` + `ALLOW_CONTAINER_BIND=1` + 完整真实模式配置时启动退出码 1，提示只允许环回监听；未发起网络请求。
 - 已实测：审计快照中无 `.env*`、无随仓本地音频（仅保留 `samples/demo-meeting.wav`），分支仍为 `feat/meeting-minutes`。本机无 git 命令，未能执行 `git diff`，改用文件清单与关键文件 SHA-256 快照核对。
 
-### 7.3 未验证
+### 7.3 主分支 CI 与验收边界
 
-- GitHub Actions 与 Docker 构建/运行（本机无 docker，未提交触发 CI）、MP3/M4A 实际转码与上传（本机无 ffmpeg）、浏览器交互验收（未使用验收客户端/独立测试部署主机）、任何真实模型接口调用（按要求未配置、未请求）。
+- [主分支 CI](https://github.com/iamtornado/houhui-youju-codebuddy/actions/runs/47250203704) 已通过 Node 测试、Docker 构建、容器健康检查与合成样例哈希核验。
+- CI 不等于真实模型验证或浏览器交互验收。第 7.1 节是独立环境的真实模型联调记录；容器演示仍只使用预置结果，不接收真实会议录音。
