@@ -29,6 +29,7 @@ function setup({ failSave = false } = {}) {
     querySelectorAll: () => [],
   };
   async function fetch(url, options = {}) {
+    if (url === '/api/mode') return { ok: true, text: async () => JSON.stringify({ mode: 'offline-demo' }) };
     calls.push({ url, method: options.method || 'GET', data: options.body && JSON.parse(options.body) });
     if (options.method === 'PUT') {
       const ok = !failSave;

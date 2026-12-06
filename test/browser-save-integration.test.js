@@ -93,3 +93,17 @@ for (const save of [null, 'saveMinutes', 'saveTodos']) {
     assert.match(payloads[2], /<svg[\s>]/);
   });
 }
+
+test('browser uses observed mode in its title, badge and upload hint', async () => {
+  const app = await setup();
+  for (const [mode, label, hint] of [
+    ['dual-model', '合成录音 · 真实模型转写与整理', '使用真实模型'],
+    ['offline-demo', '合成测试音 · 预置结果', '预置结果，不调用真实模型'],
+  ]) {
+    app.context.showMode(mode);
+    assert.equal(app.document.title, '会后有据 · ' + label);
+    assert.equal(app.document.getElementById('mode-badge').textContent, label);
+    assert.ok(app.document.getElementById('mode-hint').textContent.includes(hint));
+  }
+  await fetch(base + '/api/session/' + app.initial.sessionId, { method: 'DELETE' });
+});

@@ -45,7 +45,12 @@ function toMarkdown(session) {
   const { minutes = {}, todos = [], transcript = [] } = session;
   lines.push(`# ${escapeMarkdown(minutes.title || '未命名纪要')}`);
   lines.push('');
-  lines.push(`> 来源：离线合成样例（SHA-256: ${escapeMarkdown(session.sample?.sha256 || '未知')}）。机器结果需人工核对。`);
+  const origin = session.mode === 'dual-model'
+    ? '合成录音 · 真实模型转写与整理'
+    : session.mode === 'offline-demo'
+      ? '合成测试音 · 预置结果'
+      : '合成样例 · 处理方式未标明';
+  lines.push(`> 来源：${origin}（SHA-256: ${escapeMarkdown(session.sample?.sha256 || '未知')}）。机器结果需人工核对。`);
   lines.push('');
   lines.push('## 纪要摘要');
   lines.push(escapeMarkdown(minutes.summary || '（空）'));

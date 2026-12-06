@@ -62,6 +62,29 @@ async function api(path, options = {}) {
   return data;
 }
 
+
+function showMode(mode) {
+  const real = mode === 'dual-model';
+  if (!real && mode !== 'offline-demo') return;
+  const label = real ? '合成录音 · 真实模型转写与整理' : '合成测试音 · 预置结果';
+  const badge = $('mode-badge');
+  const hint = $('mode-hint');
+  if (badge) badge.textContent = label;
+  if (hint) hint.textContent = real
+    ? '只接受已登记的合成 WAV / MP3 / M4A；使用真实模型转写与整理。请勿上传员工或客户录音。'
+    : '只接受已登记的合成 WAV / MP3 / M4A；页面显示预置结果，不调用真实模型。';
+  document.title = '会后有据 · ' + label;
+}
+
+async function loadMode() {
+  try {
+    const config = await api('/api/mode');
+    if (!session) showMode(config.mode);
+  } catch {
+    // Keep the neutral default if the mode endpoint is unreachable.
+  }
+}
+
 function renderStages(activeSession) {
   const container = $('stages');
   container.replaceChildren();
@@ -253,6 +276,7 @@ function renderTodos() {
 
 function renderAll() {
   if (!session) return;
+  showMode(session.mode);
   $('results').classList.remove('hidden');
   $('pipeline-card').classList.remove('hidden');
   $('audio-player').src = `/api/audio/${session.sessionId}`;
@@ -493,3 +517,4 @@ function bindEvents() {
 }
 
 bindEvents();
+loadMode();

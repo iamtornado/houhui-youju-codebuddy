@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>会后有据 · 离线合成演示</title>
+  <title>会后有据 · 合成样例验收</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -16,7 +16,7 @@
       </div>
     </div>
     <div class="badges">
-      <span class="badge badge-demo">离线合成样例</span>
+      <span class="badge badge-demo" id="mode-badge">测试模式待确认</span>
       <span class="badge">无公网分享</span>
       <span class="badge">不承诺留存</span>
     </div>
@@ -27,7 +27,7 @@
       <div class="card-head">
         <div>
           <h2>1. 上传本地录音</h2>
-          <p class="hint">只接受本地 WAV / MP3 / M4A。仅随仓双人中文合成样例会返回预期结果；其它文件一律拒绝，不生成假结果。</p>
+          <p class="hint" id="mode-hint">只接受已登记的合成样例，请勿上传员工或客户录音。</p>
         </div>
         <a class="link-button" href="/api/sample/wav">下载合成样例 WAV</a>
       </div>
