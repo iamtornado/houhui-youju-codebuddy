@@ -60,3 +60,14 @@ test('导出结果反映编辑后的内容', () => {
   assert.ok(output.markdown.includes('人工填写负责人'));
   assert.ok(output.csv.includes('人工填写负责人'));
 });
+
+test('Markdown distinguishes real models, preset output, and unknown mode', () => {
+  for (const [mode, origin] of [
+    ['dual-model', '合成录音 · 真实模型转写与整理'],
+    ['offline-demo', '合成测试音 · 预置结果'],
+    [undefined, '合成样例 · 处理方式未标明'],
+  ]) {
+    const session = { ...makeSession(), mode };
+    assert.ok(toMarkdown(session).split('\n')[2].startsWith('> 来源：' + origin + '（SHA-256: ' + expected.pinnedWavSha256));
+  }
+});
