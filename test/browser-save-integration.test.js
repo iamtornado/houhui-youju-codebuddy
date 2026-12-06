@@ -22,7 +22,7 @@ after(async () => {
   await new Promise((resolve) => server.close(resolve));
 });
 
-async function setup() {
+async function setup({ holdResponse = () => false } = {}) {
   const upload = await fetch(base + '/api/upload?filename=demo-meeting.wav&format=wav', {
     method: 'POST',
     headers: { 'Content-Type': 'application/octet-stream' },
@@ -45,9 +45,20 @@ async function setup() {
       remove() {},
     }),
   };
+  let release;
+  let announce;
+  const blocked = new Promise((resolve) => { announce = resolve; });
+  const gate = new Promise((resolve) => { release = resolve; });
   const context = vm.createContext({
     document, initial,
-    fetch: (relative, options) => fetch(base + relative, options),
+    fetch: async (relative, options) => {
+      const response = await fetch(base + relative, options);
+      if (holdResponse(relative, options)) {
+        announce();
+        await gate;
+      }
+      return response;
+    },
     URL: {
       createObjectURL(blob) {
         const id = 'synthetic-object-' + objects.size;
@@ -65,7 +76,7 @@ async function setup() {
     draftMinutes.summary = '双面板手工核对摘要 7B';
     draftTodos[0].owner = '合成人员 7B';
   `, context);
-  return { initial, context, files, document };
+  return { initial, context, files, document, blocked, release };
 }
 
 for (const save of [null, 'saveMinutes', 'saveTodos']) {
@@ -106,4 +117,80 @@ test('browser uses observed mode in its title, badge and upload hint', async () 
     assert.ok(app.document.getElementById('mode-hint').textContent.includes(hint));
   }
   await fetch(base + '/api/session/' + app.initial.sessionId, { method: 'DELETE' });
+});
+
+function typeWhileWaiting(app) {
+  vm.runInContext(`
+    draftMinutes.summary = '等待期间新纪要 8C';
+    draftTodos[0].owner = '等待期间新负责人 8C';
+  `, app.context);
+}
+
+function assertLateDrafts(app) {
+  assert.equal(vm.runInContext('draftMinutes.summary', app.context), '等待期间新纪要 8C');
+  assert.equal(vm.runInContext('draftTodos[0].owner', app.context), '等待期间新负责人 8C');
+}
+
+test('delayed source verification preserves both drafts and updates the todo badge', { timeout: 5000 }, async () => {
+  const app = await setup({ holdResponse: (url) => url.endsWith('/source-status') });
+  const todoId = app.initial.todos[0].id;
+  const pending = app.context.setSourceStatus('todo', todoId, true);
+  await app.blocked;
+  typeWhileWaiting(app);
+  app.release();
+  await pending;
+  assertLateDrafts(app);
+  assert.equal(vm.runInContext('draftTodos[0].sourceStatus', app.context), 'verified');
+
+  await app.context.setSourceStatus('todo', todoId, false);
+  assertLateDrafts(app);
+  assert.equal(vm.runInContext('draftTodos[0].sourceStatus', app.context), 'pending');
+  await app.context.doExport('markdown');
+  const exported = await app.files[0].blob.text();
+  assert.match(exported, /等待期间新纪要 8C/);
+  assert.match(exported, /等待期间新负责人 8C/);
+});
+
+test('delayed failed export preserves both drafts and can export the edits on retry', { timeout: 5000 }, async () => {
+  const app = await setup({ holdResponse: (url) => url.includes('?demoFail=1') });
+  app.document.getElementById('fail-export').checked = true;
+  const pending = app.context.doExport('markdown');
+  await app.blocked;
+  typeWhileWaiting(app);
+  app.release();
+  await pending;
+  assertLateDrafts(app);
+  assert.match(app.document.getElementById('export-status').textContent, /可重试/);
+  assert.equal(app.files.length, 0);
+  app.document.getElementById('fail-export').checked = false;
+  await app.context.doExport('markdown');
+  const exported = await app.files[0].blob.text();
+  assert.match(exported, /等待期间新纪要 8C/);
+  assert.match(exported, /等待期间新负责人 8C/);
+});
+
+test('an old session response cannot overwrite the newly opened session', { timeout: 5000 }, async () => {
+  const app = await setup({ holdResponse: (url) => url.endsWith('/source-status') });
+  const pending = app.context.setSourceStatus('todo', app.initial.todos[0].id, true);
+  await app.blocked;
+  vm.runInContext('applySession({ ...initial, sessionId: "different-session" })', app.context);
+  typeWhileWaiting(app);
+  app.release();
+  await pending;
+  assert.equal(vm.runInContext('session.sessionId', app.context), 'different-session');
+  assertLateDrafts(app);
+});
+
+test('a slow successful export distinguishes its snapshot from newer local edits', { timeout: 5000 }, async () => {
+  const app = await setup({ holdResponse: (url) => url.startsWith('/api/export/') });
+  const pending = app.context.doExport('markdown');
+  await app.blocked;
+  typeWhileWaiting(app);
+  app.release();
+  await pending;
+  assertLateDrafts(app);
+  const exported = await app.files[0].blob.text();
+  assert.match(exported, /双面板手工核对摘要 7B/);
+  assert.doesNotMatch(exported, /等待期间新纪要 8C/);
+  assert.match(app.document.getElementById('export-status').textContent, /请重新导出/);
 });

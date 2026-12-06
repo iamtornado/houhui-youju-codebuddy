@@ -415,63 +415,96 @@ async function saveTodos() {
   await savePanel('todos');
 }
 
-async function persistDrafts() {
-  if (!session) return;
-  await api(`/api/session/${session.sessionId}/minutes`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: panelBody('minutes'),
-  });
-  await api(`/api/session/${session.sessionId}/todos`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: panelBody('todos'),
-  });
+function draftSnapshot() {
+  return {
+    sessionId: session.sessionId,
+    minutes: panelBody('minutes'),
+    todos: panelBody('todos'),
+  };
+}
+
+function currentSnapshot(snapshot) {
+  return session?.sessionId === snapshot.sessionId;
+}
+
+function applyDraftResponse(data, snapshot) {
+  if (!currentSnapshot(snapshot) || data.sessionId !== snapshot.sessionId) return;
+  const keepMinutes = panelBody('minutes') !== snapshot.minutes;
+  const keepTodos = panelBody('todos') !== snapshot.todos;
+  if (keepTodos) {
+    // Merge the server-owned status without replacing text, dates or local deletions.
+    const statuses = new Map(data.todos.map((todo) => [todo.id, todo.sourceStatus]));
+    for (const todo of draftTodos) {
+      if (statuses.has(todo.id)) todo.sourceStatus = statuses.get(todo.id);
+    }
+  }
+  applySession(data, { keepMinutes, keepTodos });
+}
+
+async function persistDrafts(snapshot) {
+  for (const panel of ['minutes', 'todos']) {
+    if (!currentSnapshot(snapshot)) return false;
+    await api(`/api/session/${snapshot.sessionId}/${panel}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: snapshot[panel],
+    });
+  }
+  return currentSnapshot(snapshot);
 }
 
 async function setSourceStatus(target, id, verified) {
   if (!session) return;
+  const snapshot = draftSnapshot();
   try {
-    await persistDrafts();
-    const data = await api(`/api/session/${session.sessionId}/source-status`, {
+    if (!await persistDrafts(snapshot)) return;
+    const data = await api(`/api/session/${snapshot.sessionId}/source-status`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ target, id, status: verified ? 'verified' : 'pending' }),
     });
-    applySession(data);
+    if (!currentSnapshot(snapshot)) return;
+    applyDraftResponse(data, snapshot);
     setError($('result-error'), '');
   } catch (error) {
-    setError($('result-error'), error.message);
+    if (currentSnapshot(snapshot)) setError($('result-error'), error.message);
   }
 }
 
 async function doExport(format) {
   if (!session) return;
+  const snapshot = draftSnapshot();
   const params = $('fail-export').checked ? '?demoFail=1' : '';
-  const url = `/api/export/${session.sessionId}/${format}${params}`;
+  const url = `/api/export/${snapshot.sessionId}/${format}${params}`;
   try {
-    await persistDrafts();
+    if (!await persistDrafts(snapshot)) return;
     const response = await fetch(url);
+    if (!currentSnapshot(snapshot)) return;
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
-      if (data.session) applySession(data.session);
+      if (!currentSnapshot(snapshot)) return;
+      if (data.session) applyDraftResponse(data.session, snapshot);
       setError($('result-error'), data.message || '导出失败，已编辑内容已保留。');
       $('export-status').textContent = '导出失败，可重试；当前编辑内容已保留。';
       return;
     }
     const blob = await response.blob();
+    if (!currentSnapshot(snapshot)) return;
     const link = document.createElement('a');
     const objectUrl = URL.createObjectURL(blob);
     link.href = objectUrl;
-    link.download = `houhui-youju-${session.sessionId.slice(0, 8)}.${format === 'markdown' ? 'md' : format}`;
+    link.download = `houhui-youju-${snapshot.sessionId.slice(0, 8)}.${format === 'markdown' ? 'md' : format}`;
     document.body.appendChild(link);
     link.click();
     link.remove();
     URL.revokeObjectURL(objectUrl);
     setError($('result-error'), '');
-    $('export-status').textContent = `${format.toUpperCase()} 已导出，内容与当前编辑一致。`;
+    const hasNewEdits = panelBody('minutes') !== snapshot.minutes || panelBody('todos') !== snapshot.todos;
+    $('export-status').textContent = hasNewEdits
+      ? `${format.toUpperCase()} 已导出；导出期间的新编辑已保留，请重新导出以纳入。`
+      : `${format.toUpperCase()} 已导出，内容与当前编辑一致。`;
   } catch (error) {
-    setError($('result-error'), error.message);
+    if (currentSnapshot(snapshot)) setError($('result-error'), error.message);
   }
 }
 
