@@ -5,26 +5,7 @@
 
 const { ModelDataError } = require('./moss-adapter');
 
-const SYSTEM_PROMPT = [
-  '你是会议纪要整理器。只输出一个严格 JSON 对象，不要输出解释或 Markdown。',
-  '字段：',
-  '{',
-  '  "title": string,',
-  '  "summary": string,',
-  '  "items": [{"kind":"decision"|"proposal"|"topic","text":string,"sourceRefs":string[]}],',
-  '  "mindMap": {"root":string,"nodes":[{"id":string,"parent":string|null,"kind":"decision"|"proposal"|"topic"|"todo","label":string,"sourceRefs":string[]}]},',
-  '  "todos": [{"text":string,"owner":string,"due":string,"dueHint":string,"sourceRefs":string[],"deferred":boolean}]',
-  '}',
-  '规则：',
-  '- sourceRefs 只能填用户给出的转写片段 ID（例如 t1），禁止编造。',
-  '- 每条待办必须至少给出一个来源片段 ID；没有来源就不要输出该待办。',
-  '- 负责人或日期缺失写「待确认」。日期更正请写成「截止日期更正为X」。',
-  '- 若更正了截止时间，sourceRefs 首位必须填支持最终日期的转写片段 ID，原提议 ID 放在其后作补充。',
-  '- 明确搁置、暂缓、下次再议的事项设 deferred:true，且不得生成待办。',
-  '- 讨论中的提议 kind 用 proposal，不得写成 decision。',
-  '- mindMap 的 parent 为 null 或本数组中某个节点自己的 id。',
-  '- 全部内容用中文。',
-].join('\n');
+const SYSTEM_PROMPT = "根据输入转写整理中文会议纪要，只输出一个 JSON 对象。以下是结构示例，不要照抄其内容或 ID：\n{\"title\":\"会议主题\",\"summary\":\"一句话概述\",\"todos\":[{\"text\":\"已明确承诺的任务\",\"owner\":\"待确认\",\"due\":\"待确认\",\"dueHint\":\"\",\"sourceRefs\":[\"t1\"],\"deferred\":false}],\"items\":[{\"kind\":\"topic\",\"text\":\"讨论内容\",\"sourceRefs\":[\"t1\"]}],\"mindMap\":{\"root\":\"会议主题\",\"nodes\":[{\"id\":\"n1\",\"parent\":\"root\",\"kind\":\"topic\",\"label\":\"议题\",\"sourceRefs\":[\"t1\"]}]}}\n根对象只允许 title、summary、todos、items、mindMap 五个字段。没有待办时输出 \"todos\":[]；不能省略字段。\n仅把已明确承诺或指派的未搁置事项放进 todos。待办 text 保留原话中的交付动作和对象，例如原话要求发出文件时，不要简化成只完成文件；原文未指明的交付对象不要补充。负责人或日期缺失填待确认。若截止时间被更改，due 写「截止日期更正为」加最终时间，sourceRefs 首位放支持最终时间的输入片段，随后可放旧提议片段。\nitems 的 kind：已决定用 decision，未决定提议用 proposal，其他用 topic。节点 kind 同样可用这三类，待办节点另可用 todo。\n思维导图只给 2 到 5 个简短节点，每个 id 唯一。为避免悬空节点，每个节点的 parent 均用 \"root\"。思维导图节点只能出现在 mindMap.nodes 内。\n所有 sourceRefs 只使用输入中确实存在的片段 ID；每条待办至少一个。使用简短表述，输出完整 JSON。";
 
 const DUE_CORRECTION_RE =
   /^(?:截止日期|截止时间|日期|deadline)?\s*(?:更正为|更正到|改为|改到|调整为|调整到|修改为|修改到|更新为)\s*(.+)$/i;
@@ -219,7 +200,13 @@ function createQwenOrganizer({ config, http }) {
           ],
         }),
       });
-      return normalizeOrganized(parseContent(payload), transcript);
+      const raw = parseContent(payload);
+      const organized = normalizeOrganized(raw, transcript);
+      if (!Array.isArray(raw.todos) || !Array.isArray(raw.items) || !Array.isArray(raw.mindMap?.nodes)
+          || !organized.minutes.summary || organized.minutes.items.length === 0 || organized.mindMap.nodes.length === 0) {
+        throw new ModelDataError('BAD_STRUCTURE', '生成结果缺少有效摘要、纪要条目、思维导图或待办列表。');
+      }
+      return organized;
     },
   };
 }
