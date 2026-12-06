@@ -186,6 +186,9 @@ test('两个模型分别使用各自的注入客户端与超时', async () => {
   }));
   const qwenFetch = mockFetch(() => jsonResponse(completion({
     title: '纪要',
+    summary: 'Summary',
+    items: [{kind:'topic',text:'Topic',sourceRefs:['t1']}],
+    mindMap: {root:'Title',nodes:[{id:'n1',parent:'root',kind:'topic',label:'Topic',sourceRefs:['t1']}]},
     todos: [{ text: '修登录', owner: '待确认', due: '待确认', sourceRefs: ['t1'] }],
   })));
   const mossHttp = createModelHttpClient({ fetchImpl: mossFetch, timeoutMs: config.moss.timeoutMs });
@@ -417,6 +420,9 @@ test('截止日期更正时优先回听支持最终日期的片段，且不硬�
   ];
   const content = {
     title: '排期',
+    summary: '综述',
+    items: [{ kind: 'topic', text: '整理', sourceRefs: ['a1'] }],
+    mindMap: { root: '会议', nodes: [{ id: 'n1', parent: 'root', kind: 'topic', label: '议题', sourceRefs: ['a1'] }] },
     todos: [
       { text: '准备材料', owner: '待确认', due: '截止日期更正为下周二', sourceRefs: ['a1', 'a2'] },
       { text: '短信提醒', owner: '待确认', due: '待确认', sourceRefs: ['a3'], deferred: true },
@@ -500,4 +506,14 @@ test('双模型流水线保持现有客户端响应结构且待办来源可回�
   assert.ok(source);
   assert.ok(source.endSec > source.startSec);
   assert.equal(mock.calls.length, 2);
+});
+
+test('Qwen must not silently accept a response missing its todo list', async () => {
+  const result = {title:'Title', summary:'Summary',
+    items:[{kind:'topic',text:'Topic',sourceRefs:['t1']}],
+    mindMap:{root:'Title',nodes:[{id:'n1',parent:'root',kind:'topic',label:'Topic',sourceRefs:['t1']}]}};
+  await assert.rejects(
+    () => makeAdapter(mockFetch(() => jsonResponse(completion(result)))).organize(makeTranscript()),
+    (error) => error.code === 'BAD_STRUCTURE'
+  );
 });
