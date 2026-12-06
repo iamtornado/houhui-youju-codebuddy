@@ -1,6 +1,6 @@
 # 会后有据
 
-> 首版已合并到主分支。[GitHub Actions](https://github.com/iamtornado/houhui-youju-codebuddy/actions/runs/47250203704) 已通过 Node 测试、Docker 构建和容器健康检查。默认是离线演示，不需要模型账号。
+> 默认是离线演示，不需要模型账号。[主分支 CI（`81599b5`）](https://github.com/iamtornado/houhui-youju-codebuddy/actions/runs/47620008205) 已通过 Node 测试、Docker 构建与健康检查。独立的真实模型验收见第 7.1 节。
 
 「会后有据」面向会议结束后的查看与核对场景：上传本地中文录音后，查看转写、可编辑纪要、思维导图和待办，通过来源时间回到原音频核对，并导出 Markdown / SVG / CSV。
 
@@ -56,7 +56,7 @@ docker run --rm -p 127.0.0.1:3000:3000 houhui-youju:local
 - 说话人只显示匿名编号 S1 / S2；待办负责人与日期缺失时显示「待确认」。
 - 讨论中的提议标记为「提议（未决定）」，不写入决定。
 - 机器结果不假定准确：结果页可编辑纪要/待办、标记来源「已核对 / 待核对」；修改会反映到导出结果。
-- 双模型路径（MOSS 转写 → Qwen 整理）已实现但默认关闭：没有内置地址、密钥或默认回退，本工作区未发起任何真实模型请求。
+- 双模型路径（MOSS 转写 → Qwen 整理）已实现但默认关闭：没有内置地址、密钥或默认回退；真实模型在独立授权环境验证，不由默认演示或 CI 调用。
 - 不承诺保存期限或长期留存。
 
 ## 5. 双模型适配层（默认关闭）
@@ -75,7 +75,7 @@ docker run --rm -p 127.0.0.1:3000:3000 houhui-youju:local
 - MOSS 走 multipart `/audio/transcriptions`，固定 `response_format=diarized_json`；说话人归一化成 S1/S2，时间戳校验后保留秒数。
 - Qwen 输出严格 JSON 纪要/思维导图/行动项；每条行动项必须引用已存在的转写片段 ID，否则拒绝；明确 `deferred` 的事项不生成待办；「截止日期更正为X」归一化为 `X`。若更正了截止时间，支持最终日期的转写片段排在 `sourceRefs` 首位，原提议作为补充来源；回听入口读取首条，用户仍可核对原话。Qwen 请求固定带 `reasoning_effort: "none"` 与 `max_tokens: 1400` 两个有界字段。
 - 网络实现由调用方注入（测试注入同一个 mock 或分别注入两个 mock），禁止重定向，响应体上限 1 MiB；错误信息不记录密钥或音频内容。
-- 响应字段与离线演示完全一致；本工作区未配置上述变量，也未发起真实模型请求。
+- 响应字段与离线演示完全一致；默认演示和 CI 不设置上述变量，也不调用真实模型。
 
 ## 6. CI
 
@@ -86,12 +86,16 @@ docker run --rm -p 127.0.0.1:3000:3000 houhui-youju:local
 
 ## 7. 验证记录
 
-### 7.1 历史真实联调（独立环境记录，本工作区未复现）
+### 7.1 独立环境的真实模型验证
+
+- [PR #6](https://github.com/iamtornado/houhui-youju-codebuddy/pull/6) 对应的代码在独立授权环境，用合成中文录音跑通 MOSS 转写和 Qwen 整理，并在 Edge 验证来源时间回听、修改纪要标题、下载和核对 Markdown / SVG / CSV。该录音、模型实际输出及凭据不随仓公开；这次实测不等于全部浏览器用例已验收。
+
+历史联调：
 
 - 独立真实合成普通话验证记录：原先 Qwen 整理 60 秒超时；仅给 Qwen 请求增加 `reasoning_effort: "none"` 与 `max_tokens: 1400` 后，MOSS + Qwen 整轮 33 秒，得到两条有证据的待办，明确搁置的短信提醒未列入待办。
 - 该记录来自独立验收环境，未附带任何内网地址、密钥或新 WAV。本工作区不配置真实模型、不访问网络，因此不声称本地已复现该耗时或结果。
 
-### 7.2 当前自动验证（本工作区实测）
+### 7.2 历史开发环境验证（首轮记录）
 
 - 已实测：`node --test test/*.test.js` 共 **41 项全部通过，0 失败**。mock 断言 Qwen 请求带 `reasoning_effort: "none"`、`max_tokens: 1400`；并验证更正日期时源片段重排、非更正保持原顺序、明确搁置不生成待办。
 - 已实测：全部 JS 文件语法检查通过、IDE 诊断 0 错误/警告。
@@ -101,5 +105,5 @@ docker run --rm -p 127.0.0.1:3000:3000 houhui-youju:local
 
 ### 7.3 主分支 CI 与验收边界
 
-- [主分支 CI](https://github.com/iamtornado/houhui-youju-codebuddy/actions/runs/47250203704) 已通过 Node 测试、Docker 构建、容器健康检查与合成样例哈希核验。
-- CI 不等于真实模型验证或浏览器交互验收。第 7.1 节是独立环境的真实模型联调记录；容器演示仍只使用预置结果，不接收真实会议录音。
+- [主分支 CI（`81599b5`）](https://github.com/iamtornado/houhui-youju-codebuddy/actions/runs/47620008205)：Node 自动测试、Docker 构建、容器健康检查与合成样例哈希核验均通过。另保留[首版 CI 历史记录](https://github.com/iamtornado/houhui-youju-codebuddy/actions/runs/47250203704)。
+- CI 不等于真实模型验证或浏览器交互验收。第 7.1 节是独立环境的真实模型记录。公开容器演示仍只接受预置合成样例；[验收清单](docs/requirements.zh-CN.md#L102)中的指定客户端全用例，不以 CI 或单次真实模型实测替代。
