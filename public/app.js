@@ -356,8 +356,13 @@ async function handleUploadClick() {
   } catch (error) {
     const failedSession = error.data && error.data.session;
     if (failedSession) applySession(failedSession);
-    setError($('upload-error'), error.message);
-    setUploadStatus('上传未完成，请修正后重试。');
+    if (failedSession?.stages?.upload?.state === 'succeeded') {
+      setError($('upload-error'), '');
+      setUploadStatus('上传完成，已进入结果页。');
+    } else {
+      setError($('upload-error'), error.message);
+      setUploadStatus('上传未完成，请修正后重试。');
+    }
   } finally {
     $('upload-button').disabled = false;
   }
@@ -365,16 +370,34 @@ async function handleUploadClick() {
 
 async function retryStage(stage) {
   if (!session) return;
+  const id = session.sessionId;
   setError($('result-error'), '');
+  if (stage === 'upload') {
+    setError($('upload-error'), '');
+    setUploadStatus('正在重试上传…');
+  }
   try {
-    const data = await api(`/api/session/${session.sessionId}/retry`, {
+    const data = await api(`/api/session/${id}/retry`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ stage }),
     });
+    if (session?.sessionId !== id) return;
     applySession(data);
+    if (stage === 'upload' && data.stages.upload.state === 'succeeded') {
+      setUploadStatus('上传完成，已进入结果页。');
+    }
   } catch (error) {
+    if (session?.sessionId !== id) return;
     if (error.data && error.data.session) applySession(error.data.session);
+    if (stage === 'upload') {
+      if (error.data?.session?.stages?.upload?.state === 'succeeded') {
+        setUploadStatus('上传完成，已进入结果页。');
+      } else {
+        setError($('upload-error'), error.message);
+        setUploadStatus('上传未完成，请修正后重试。');
+      }
+    }
     setError($('result-error'), error.message);
   }
 }

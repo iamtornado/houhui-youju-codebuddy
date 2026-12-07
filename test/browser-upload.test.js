@@ -56,3 +56,62 @@ test('browser upload retains staged failure details for retry', async () => {
     return true;
   });
 });
+
+function openUploadFlow(status, body, retryResult) {
+  const nodes = new Map();
+  const makeNode = () => ({
+    textContent: '', checked: false, files: [{ name: 'demo.wav' }],
+    classList: { toggle() {} }, addEventListener() {},
+    appendChild(child) { this.lastChild = child; },
+  });
+  const document = {
+    getElementById(id) {
+      if (!nodes.has(id)) nodes.set(id, makeNode());
+      return nodes.get(id);
+    },
+    createElement: makeNode,
+    querySelectorAll: () => [],
+  };
+  class XMLHttpRequest {
+    constructor() { this.upload = {}; }
+    open() {}
+    send() {
+      this.upload.onprogress({ lengthComputable: true, loaded: 1, total: 1 });
+      this.status = status;
+      this.responseText = JSON.stringify(body);
+      this.onload();
+    }
+  }
+  const browser = vm.createContext({
+    document, URLSearchParams, XMLHttpRequest,
+    fetch: async (path, options) => {
+      assert.equal(path, '/api/session/demo/retry');
+      assert.deepEqual(JSON.parse(options.body), { stage: 'upload' });
+      return {ok: true, text: async () => JSON.stringify(retryResult)};
+    },
+  });
+  vm.runInContext(source, browser, { filename: 'public/app.js' });
+  vm.runInContext('renderAll = () => {}', browser);
+  return { browser, document };
+}
+
+test('upload retry clears the stale failure and displays completion', async () => {
+  const failed = { sessionId: 'demo', minutes: {}, todos: [], stages: { upload: { state: 'failed' } } };
+  const succeeded = {...failed, stages: { upload: { state: 'succeeded' } }};
+  const {browser, document} = openUploadFlow(422, {message: '模拟上传失败', session: failed}, succeeded);
+  await browser.handleUploadClick();
+  assert.equal(document.getElementById('upload-error').textContent, '模拟上传失败');
+  await browser.retryStage('upload');
+  assert.equal(document.getElementById('upload-error').textContent, '');
+  assert.match(document.getElementById('upload-card').lastChild.textContent, /^上传完成/);
+});
+
+test('downstream failure does not mark an accepted upload as unfinished', async () => {
+  const session = { sessionId: 'demo', minutes: {}, todos: [], stages: {
+    upload: { state: 'succeeded' }, transcribe: { state: 'failed' },
+  }};
+  const {browser, document} = openUploadFlow(422, {message: '模拟转写失败', session});
+  await browser.handleUploadClick();
+  assert.equal(document.getElementById('upload-error').textContent, '');
+  assert.match(document.getElementById('upload-card').lastChild.textContent, /^上传完成/);
+});
