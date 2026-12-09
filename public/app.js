@@ -36,6 +36,11 @@ function setError(element, message) {
   element.classList.toggle('hidden', !message);
 }
 
+function setCopyStatus(message) {
+  const status = $('copy-markdown-status');
+  if (status) status.textContent = message || '';
+}
+
 function setUploadStatus(message) {
   if (!uploadStatus) {
     uploadStatus = make('p', 'hint');
@@ -406,6 +411,16 @@ function panelBody(panel) {
   return JSON.stringify(panel === 'minutes' ? draftMinutes : { todos: draftTodos });
 }
 
+function savedPanelBody(panel) {
+  return JSON.stringify(panel === 'minutes' ? session.minutes : { todos: session.todos });
+}
+
+function hasUnsavedChanges() {
+  if (!session) return false;
+  return panelBody('minutes') !== savedPanelBody('minutes')
+    || panelBody('todos') !== savedPanelBody('todos');
+}
+
 async function savePanel(panel) {
   if (!session) return;
   const id = session.sessionId;
@@ -494,6 +509,69 @@ async function setSourceStatus(target, id, verified) {
   }
 }
 
+async function copyMarkdown() {
+  if (!session) return;
+  const snapshot = draftSnapshot();
+  const unsavedMessage = '检测到未保存的修改，请先保存纪要或待办，再复制 Markdown。';
+  if (hasUnsavedChanges()) {
+    setCopyStatus(unsavedMessage);
+    return;
+  }
+
+  const button = $('copy-markdown');
+  if (button) button.disabled = true;
+  setCopyStatus('正在读取 Markdown…');
+  try {
+    const response = await fetch(`/api/export/${snapshot.sessionId}/markdown`);
+    if (!currentSnapshot(snapshot)) return;
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      if (!currentSnapshot(snapshot)) return;
+      if (data.session) applyDraftResponse(data.session, snapshot);
+      setCopyStatus(data.message || 'Markdown 导出读取失败，请重试。');
+      return;
+    }
+    if (typeof response.text !== 'function') {
+      setCopyStatus('Markdown 导出读取失败，请重试。');
+      return;
+    }
+    let markdown;
+    try {
+      markdown = await response.text();
+    } catch {
+      setCopyStatus('无法读取 Markdown 导出内容，请重试。');
+      return;
+    }
+    if (!currentSnapshot(snapshot)) return;
+    if (!markdown) {
+      setCopyStatus('Markdown 导出内容为空，请重新导出后再复制。');
+      return;
+    }
+    if (hasUnsavedChanges()) {
+      setCopyStatus('复制期间出现未保存的修改，请先保存纪要或待办，再复制 Markdown。');
+      return;
+    }
+    if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+      setCopyStatus('当前浏览器不支持写入剪贴板，请手动下载 Markdown 后复制。');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(markdown);
+    } catch (error) {
+      setCopyStatus(`写入剪贴板失败：${error?.message || '请检查浏览器权限后重试。'}`);
+      return;
+    }
+    if (!currentSnapshot(snapshot)) return;
+    setCopyStatus('Markdown 已复制，可粘贴到钉钉。');
+  } catch (error) {
+    if (currentSnapshot(snapshot)) {
+      setCopyStatus(`复制 Markdown 失败：${error?.message || '请重试。'}`);
+    }
+  } finally {
+    if (button && currentSnapshot(snapshot)) button.disabled = false;
+  }
+}
+
 async function doExport(format) {
   if (!session) return;
   const snapshot = draftSnapshot();
@@ -544,6 +622,7 @@ function bindEvents() {
   });
   $('save-minutes').addEventListener('click', saveMinutes);
   $('save-todos').addEventListener('click', saveTodos);
+  $('copy-markdown').addEventListener('click', copyMarkdown);
   $('add-item').addEventListener('click', () => {
     draftMinutes.items.push({
       id: `m-${Date.now().toString(16)}`,
