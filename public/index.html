@@ -119,11 +119,13 @@
             <span class="tag">反映当前编辑</span>
           </div>
           <div class="export-buttons">
+            <button type="button" class="secondary" id="copy-markdown">复制 Markdown</button>
             <button type="button" class="secondary" data-export="markdown">Markdown</button>
             <button type="button" class="secondary" data-export="svg">SVG</button>
             <button type="button" class="secondary" data-export="csv">CSV</button>
           </div>
           <label class="checkbox-line"><input type="checkbox" id="fail-export"> 演示：导出失败一次</label>
+          <p class="hint" id="copy-markdown-status" role="status" aria-live="polite">复制前会检查是否存在未保存修改。</p>
           <p class="hint" id="export-status">导出前会自动使用当前编辑内容。</p>
         </article>
       </div>
